@@ -74,22 +74,22 @@ async function callAnthropic(model, prompt, apiKey) {
   return content;
 }
 
+const DEFAULT_ANTHROPIC_MODEL = 'claude-sonnet-5-5';
+
 function normalizeAnthropicModel(model) {
   const clean = String(model || '').trim();
-  if (!clean) return 'claude-sonnet-4-6';
+  if (!clean) return DEFAULT_ANTHROPIC_MODEL;
 
-  const aliases = {
-    'claude-3-5-sonnet-latest': 'claude-sonnet-4-6',
-    'claude-3-5-haiku-latest': 'claude-sonnet-4-6',
-    'claude-3-opus-latest': 'claude-opus-4-6',
-    'claude-sonnet-4-6': 'claude-sonnet-4-6',
-    'claude-opus-4-6': 'claude-opus-4-6',
-    'claude-opus-4-7': 'claude-opus-4-7',
-    'claude-opus-4-8': 'claude-opus-4-8',
-    'claude-fable-5': 'claude-fable-5'
+  // Legacy ids that older clients may still send.
+  const legacy = {
+    'claude-3-5-sonnet-latest': 'claude-sonnet-5-5',
+    'claude-3-5-haiku-latest': 'claude-haiku-5-5',
+    'claude-3-opus-latest': 'claude-opus-5-5'
   };
+  if (legacy[clean]) return legacy[clean];
 
-  return aliases[clean] || 'claude-sonnet-4-6';
+  // Pass any other Claude model id through unchanged.
+  return /^claude-[a-z0-9.-]+$/i.test(clean) ? clean : DEFAULT_ANTHROPIC_MODEL;
 }
 
 async function getVerifiedUser(req) {

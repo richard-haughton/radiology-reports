@@ -16,12 +16,13 @@ var _reportHistoryIndex = -1;
 var DESIRED_OUTPUT_TEXT_KEY = 'reportGenerator.desiredOutputDraft';
 var DESIRED_OUTPUT_ENABLED_KEY = 'reportGenerator.desiredOutputLearningEnabled';
 var ADAPTIVE_GUIDANCE_KEY = 'reportGenerator.adaptiveGuidanceByMode';
+var AI_SELECTION_KEY = 'reportGenerator.aiSelection';
 var AI_PROVIDER_CONFIG = {
   openai: {
     label: 'OpenAI',
     keyLabel: 'OpenAI API key',
     placeholder: 'sk-...',
-    defaultModel: 'gpt-4o-mini',
+    defaultModel: 'gpt-5.5',
     models: [
       { value: 'gpt-5.5', label: 'ChatGPT 5.5 (default)' },
       { value: 'gpt-5', label: 'ChatGPT 5' },
@@ -35,11 +36,12 @@ var AI_PROVIDER_CONFIG = {
     label: 'Claude / Anthropic',
     keyLabel: 'Claude / Anthropic API key',
     placeholder: 'sk-ant-...',
-    defaultModel: 'claude-3-5-sonnet-latest',
+    defaultModel: 'claude-sonnet-5-5',
     models: [
-      { value: 'claude-3-5-sonnet-latest', label: 'Claude 3.5 Sonnet' },
-      { value: 'claude-3-5-haiku-latest', label: 'Claude 3.5 Haiku' },
-      { value: 'claude-3-opus-latest', label: 'Claude 3 Opus' }
+      { value: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5 (default)' },
+      { value: 'claude-opus-5-5', label: 'Claude Opus 5.5' },
+      { value: 'claude-fable-5-2', label: 'Claude Fable 5.2' },
+      { value: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' }
     ]
   }
 };
@@ -350,11 +352,45 @@ function initOpenAiKeyControls() {
     if (clearSavedKeyBtn) clearSavedKeyBtn.style.display = '';
   }
 
+  var savedSelection = loadAiSelection();
+  if (savedSelection.provider && AI_PROVIDER_CONFIG[savedSelection.provider]) {
+    providerSelect.value = savedSelection.provider;
+  }
+
   providerSelect.addEventListener('change', function() {
     refreshForProvider(getSelectedAiProvider());
+    saveAiSelection(getSelectedAiProvider(), getSelectedAiModel());
+  });
+
+  modelSelect.addEventListener('change', function() {
+    saveAiSelection(getSelectedAiProvider(), getSelectedAiModel());
   });
 
   refreshForProvider(getSelectedAiProvider());
+}
+
+function loadAiSelection() {
+  try {
+    var parsed = JSON.parse(localStorage.getItem(AI_SELECTION_KEY) || '{}');
+    if (!parsed || typeof parsed !== 'object') return { provider: '', models: {} };
+    return {
+      provider: String(parsed.provider || ''),
+      models: (parsed.models && typeof parsed.models === 'object') ? parsed.models : {}
+    };
+  } catch (err) {
+    return { provider: '', models: {} };
+  }
+}
+
+function saveAiSelection(provider, model) {
+  try {
+    var selection = loadAiSelection();
+    selection.provider = provider;
+    if (model) selection.models[provider] = model;
+    localStorage.setItem(AI_SELECTION_KEY, JSON.stringify(selection));
+  } catch (err) {
+    // Ignore localStorage failures.
+  }
 }
 
 function initAiSettingsToggle() {
@@ -2013,10 +2049,20 @@ function renderAiModelOptions(provider, modelSelect) {
 
   modelSelect.innerHTML = html;
 
-  var available = providerConfig.models.some(function(option) {
-    return option.value === current;
-  });
-  modelSelect.value = available ? current : providerConfig.defaultModel;
+  function isAvailable(value) {
+    return providerConfig.models.some(function(option) {
+      return option.value === value;
+    });
+  }
+
+  var savedModel = String(loadAiSelection().models[provider] || '').trim();
+  if (isAvailable(savedModel)) {
+    modelSelect.value = savedModel;
+  } else if (isAvailable(current)) {
+    modelSelect.value = current;
+  } else {
+    modelSelect.value = providerConfig.defaultModel;
+  }
 }
 
 function persistAiKey(provider, value) {
