@@ -5,12 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Reports</title>
   <meta name="description" content="Standalone report generator for radiology draft creation." />
-  <link rel="stylesheet" href="css/app.css?v=20260829a" />
+  <link rel="stylesheet" href="css/app.css?v=20261222e" />
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
   <script src="js/firebase-config.js?v=20260610b"></script>
-  <script src="js/app.js?v=20261210a"></script>
+  <script src="js/draft-review.js?v=20261222b"></script>
+  <script src="js/draft-support.js?v=20261222a"></script>
+  <script src="js/app.js?v=20261227a"></script>
 </head>
 <body>
   <div id="hipaa-warning" style="background:#b91c1c;color:#fff;font-weight:bold;text-align:center;padding:12px 16px;font-size:1.05rem;letter-spacing:0.01em;">
@@ -30,6 +32,28 @@
       <div>
         <h1>Standalone Report Generator</h1>
         <p class="subtitle">Draft structured radiology reports from findings and templates.</p>
+        <details class="fda-notice">
+          <summary>Clinical decision support software: intended to be used without FDA premarket review. <span class="fda-notice-more">Why?</span></summary>
+          <div class="fda-notice-body">
+            <p>This is the developer's own assessment. FDA has not reviewed, cleared, or approved this app, or confirmed this position.</p>
+            <p>Federal law (<a href="https://www.law.cornell.edu/uscode/text/21/360j" target="_blank" rel="noopener noreferrer">21 U.S.C. § 360j(o)(1)(E)</a>) excludes clinical decision support software from the definition of a medical device when it meets four criteria. This app is designed around them:</p>
+            <ol>
+              <li><strong>No image or signal analysis.</strong> It works only from text typed or pasted by the user. It does not accept or analyze medical images.</li>
+              <li><strong>Uses medical information.</strong> Its inputs are the radiologist's written findings, study type, and indication. FDA lists a radiology study report as an example of medical information.</li>
+              <li><strong>Supports a health care professional.</strong> It drafts wording, impressions, and differentials for a radiologist to consider. It does not replace their judgment.</li>
+              <li><strong>Independent review.</strong> The radiologist must check every draft against the images and their own findings, then revise and finalize it. Do not rely on a draft as the main basis for a diagnosis or treatment decision. To help with that review, Supporting Findings and Guidelines shows the findings, reasoning, missing information, and any matching guideline for each impression or differential line.</li>
+            </ol>
+            <p>Some drafts give a single diagnosis or recommendation, which can fall outside the third criterion. For those, FDA's <a href="https://www.fda.gov/media/109618/download" target="_blank" rel="noopener noreferrer">January 2026 guidance</a> (pages 10–12) says it does not intend to enforce device requirements when only one option is clinically appropriate and the other criteria are met. Its examples include software that turns a radiologist's findings into a proposed report summary with a specific diagnostic recommendation, based on clinical guidelines, for a professional to review, revise, and finalize.</p>
+            <p><strong>Limits:</strong> For radiologists only. Not for patients, or for emergency or time-critical decisions such as stroke triage. Drafts come from a general-purpose AI model (OpenAI or Claude) that has not been clinically validated for this app. Drafts and their supporting information can be wrong or incomplete, and some recommendations have no matching guideline.</p>
+            <p class="fda-notice-sources"><strong>Sources</strong></p>
+            <ul>
+              <li><a href="https://www.fda.gov/regulatory-information/search-fda-guidance-documents/clinical-decision-support-software" target="_blank" rel="noopener noreferrer">FDA: Clinical Decision Support Software guidance</a> (January 2026, nonbinding)</li>
+              <li><a href="https://www.fda.gov/medical-devices/software-medical-device-samd/your-clinical-decision-support-software-it-medical-device" target="_blank" rel="noopener noreferrer">FDA: Is your clinical decision support software a medical device?</a></li>
+              <li><a href="https://www.cov.com/en/news-and-insights/insights/2026/01/5-key-takeaways-from-fdas-revised-clinical-decision-support-cds-software-guidance" target="_blank" rel="noopener noreferrer">Covington &amp; Burling: 5 key takeaways from the revised guidance</a> (covers radiology report summaries, and notes the guidance does not address generative AI)</li>
+              <li><a href="https://www.statnews.com/2026/12/01/fda-radiology-generative-ai-regulation-open-question-rsna" target="_blank" rel="noopener noreferrer">STAT: FDA&#39;s approach to generative AI in radiology is an &ldquo;open question&rdquo;</a> (December 2026, subscription)</li>
+            </ul>
+          </div>
+        </details>
       </div>
       <div class="header-actions">
         <span id="user-name" class="user-name"></span>
@@ -127,10 +151,13 @@
 
       <section class="report-main">
         <section class="report-card ai-settings-card">
-          <button id="btn-toggle-ai-settings" class="section-toggle" type="button" aria-expanded="false" aria-controls="ai-settings-body">
-            <span>AI Settings</span>
-            <span id="ai-settings-chevron" class="section-toggle-chevron">▾</span>
-          </button>
+          <div class="section-toggle-row">
+            <button id="btn-toggle-ai-settings" class="section-toggle" type="button" aria-expanded="false" aria-controls="ai-settings-body">
+              <span>AI Settings</span>
+              <span id="ai-settings-chevron" class="section-toggle-chevron">▾</span>
+            </button>
+            <button id="btn-api-key-help" class="help-btn" type="button" aria-label="How to get an API key" title="How to get an API key" aria-haspopup="dialog">?</button>
+          </div>
 
           <div id="ai-settings-body" class="section-toggle-body" style="display:none">
             <label class="form-label" for="ai-provider-select">Provider</label>
@@ -230,32 +257,34 @@
               <button id="btn-report-history-latest" class="btn btn-ghost btn-sm" type="button" title="Return to current draft" style="display:none">Current</button>
             </div>
           </div>
-          <textarea id="report-output" class="form-input report-output" rows="18" placeholder="Generated report will appear here..."></textarea>
+          <ul class="review-legend">
+            <li><mark class="review-added">Red</mark> Not in what you entered. Check it against the images.</li>
+            <li><mark class="review-altered">Yellow</mark> From what you entered, but reworded.</li>
+            <li><span class="review-side">Blue text</span> Left, right or bilateral. Confirm the side.</li>
+            <li>No highlight: your own words, or text you've edited here.</li>
+          </ul>
+          <div class="report-output-wrap">
+            <div id="report-output-marks" class="report-output-marks" aria-hidden="true"></div>
+            <textarea id="report-output" class="form-input report-output" rows="18" spellcheck="false" aria-describedby="report-review-summary" placeholder="Generated report will appear here..."></textarea>
+          </div>
+          <p id="report-review-summary" class="status" role="status"></p>
         </section>
 
-        <section class="report-card desired-output-card">
-          <button id="btn-toggle-desired-output" class="section-toggle" type="button" aria-expanded="false" aria-controls="desired-output-body">
-            <span>Desired Output Learning</span>
-            <span id="desired-output-chevron" class="section-toggle-chevron">▾</span>
-          </button>
-
-          <div id="desired-output-body" class="section-toggle-body" style="display:none">
-            <p class="muted desired-output-help">Paste your final edited draft here. The app will use findings + generation mode + this draft to improve future prompting.</p>
-
-            <label class="form-label" for="desired-output-input">Your final draft</label>
-            <textarea id="desired-output-input" class="form-input" rows="7" placeholder="Paste the final report you want the generator to learn from..."></textarea>
-
-            <label class="form-label form-check-label" for="desired-output-learning-toggle">
-              <input id="desired-output-learning-toggle" type="checkbox" checked />
-              Use desired output to improve generation algorithm
-            </label>
-
-            <div class="row-actions">
-              <button id="btn-save-desired-output-learning" class="btn btn-accent btn-sm" type="button">Save Learning</button>
-              <button id="btn-apply-desired-output-learning" class="btn btn-ghost btn-sm" type="button">Apply Learning Now</button>
-            </div>
-            <p id="desired-output-learning-status" class="status"></p>
+        <section class="report-card" aria-labelledby="support-title">
+          <div class="report-card-header">
+            <h2 id="support-title">Supporting Findings and Guidelines</h2>
+            <button id="btn-check-support" class="btn btn-ghost btn-sm" type="button" disabled>Check support</button>
           </div>
+          <p class="muted support-intro">Use this to judge each line yourself. Open the guideline and confirm its criteria before relying on a recommendation. This section is not copied with the report.</p>
+          <p id="support-status" class="status" role="status"></p>
+          <ol id="support-list" class="support-list"></ol>
+          <details class="support-about">
+            <summary>How this works, and its limits</summary>
+            <p>After the draft is written, a second request to your AI provider matches each impression or differential line to your findings and to a guideline. It is not a record of how the draft was produced.</p>
+            <p>The app checks that each quoted finding appears in what you entered, and allows only the guidelines below. It does not check the reasoning, or whether the guideline was applied correctly. The AI model does not open the guideline, and this feature has not been clinically validated.</p>
+            <p>Guidelines the app can cite (links checked December 2026):</p>
+            <ul id="support-guidelines"></ul>
+          </details>
         </section>
       </section>
     </main>
@@ -273,6 +302,43 @@
       <div class="create-template-dialog-actions">
         <button id="btn-create-template-confirm" class="btn btn-accent btn-sm" type="button">Create</button>
         <button id="btn-create-template-cancel" class="btn btn-ghost btn-sm" type="button">Cancel</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="api-key-help-dialog" class="create-template-dialog" aria-labelledby="api-key-help-title">
+    <div class="create-template-dialog-inner api-key-help">
+      <h3 id="api-key-help-title" class="create-template-dialog-title">How to get an API key</h3>
+      <p class="muted">An API key lets this app send requests using your own OpenAI or Claude account. You only need a key for the provider you want to use.</p>
+      <p class="muted">API usage is billed separately from ChatGPT and Claude subscriptions. Some higher-tier ChatGPT and Claude plans include API credits you can claim; check Billing in your ChatGPT or Claude settings.</p>
+
+      <details id="api-key-help-openai">
+        <summary>OpenAI (ChatGPT)</summary>
+        <ol>
+          <li>Go to <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">platform.openai.com/api-keys</a> and sign in or create an account. You may need to verify a phone number.</li>
+          <li>Open <a href="https://platform.openai.com/settings/organization/billing/overview" target="_blank" rel="noopener noreferrer">Billing</a>, add payment details, and buy credits (minimum $5). Auto-reload is on by default, so turn it off if you don't want automatic charges.</li>
+          <li>Return to the API keys page and create a new secret key. Give it a name you'll recognize, such as "Reports".</li>
+          <li>Copy the key right away. The full key is shown only once.</li>
+        </ol>
+      </details>
+
+      <details id="api-key-help-anthropic">
+        <summary>Claude (Anthropic)</summary>
+        <ol>
+          <li>Go to <a href="https://platform.claude.com/keys/api-keys" target="_blank" rel="noopener noreferrer">platform.claude.com/keys/api-keys</a> and sign in or create an account.</li>
+          <li>Open <a href="https://platform.claude.com/spending/billing" target="_blank" rel="noopener noreferrer">Billing</a> and buy credits. Check the auto-reload setting so you know whether you'll be charged automatically.</li>
+          <li>Return to the API keys page and click <strong>Create key</strong>. If you're asked how you want to connect, choose <strong>Somewhere else</strong>.</li>
+          <li>Name the key and choose when it expires. You can't change the expiration later, and you'll need a new key once it expires.</li>
+          <li>Copy the key right away. The full key is shown only once.</li>
+        </ol>
+      </details>
+
+      <h4>Add the key to this app</h4>
+      <p>Open <strong>AI Settings</strong>, choose the matching provider, and paste the key into the API key box. It's saved to your Firebase account the first time you generate a report.</p>
+      <p class="muted">Treat your key like a password. Anyone who has it can spend your credits. If it's ever exposed, delete it on the provider's API keys page and create a new one.</p>
+
+      <div class="create-template-dialog-actions">
+        <button id="btn-api-key-help-close" class="btn btn-accent btn-sm" type="button">Done</button>
       </div>
     </div>
   </dialog>

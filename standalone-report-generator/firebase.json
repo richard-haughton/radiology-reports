@@ -12,6 +12,7 @@
       "firestore.rules",
       ".firebaserc",
       "functions/**",
+      "tests/**",
       "**/.*",
       "**/node_modules/**"
     ],

@@ -9,6 +9,9 @@
   --danger: #b83f2d;
   --radius: 14px;
   --body-bg: linear-gradient(180deg, #eff6f1 0%, #f7faf8 100%);
+  --review-added: #ffc9c2;
+  --review-altered: #fff0a3;
+  --review-side: #0a45c4;
 }
 
 [data-theme="dark"] {
@@ -21,6 +24,9 @@
   --accent-ink: #ffffff;
   --danger: #e06b5a;
   --body-bg: linear-gradient(180deg, #141a16 0%, #1a2118 100%);
+  --review-added: #7d2a22;
+  --review-altered: #5f5314;
+  --review-side: #a3cdff;
 }
 
 * {
@@ -221,18 +227,6 @@ body {
   border-top: 1px solid var(--line);
 }
 
-.desired-output-card {
-  padding: 0;
-}
-
-.desired-output-help {
-  margin: 12px 0 8px;
-}
-
-#desired-output-input {
-  min-height: 150px;
-}
-
 .form-label {
   display: block;
   font-size: 0.88rem;
@@ -301,7 +295,76 @@ textarea.form-input {
 }
 
 .report-output {
+  display: block;
   min-height: 260px;
+}
+
+.report-output-wrap {
+  position: relative;
+  border-radius: 10px;
+  background: var(--card);
+}
+
+.report-output-wrap .report-output {
+  position: relative;
+  background: transparent;
+  line-height: 1.5;
+  caret-color: var(--ink);
+  -webkit-text-fill-color: transparent;
+}
+
+.report-output-wrap .report-output::placeholder {
+  -webkit-text-fill-color: var(--ink-muted);
+}
+
+/* Must wrap text exactly like the textarea above it: same font, padding and line height. */
+.report-output-marks {
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  padding: 10px 12px;
+  overflow: hidden;
+  font: inherit;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  color: var(--ink);
+  pointer-events: none;
+}
+
+mark.review-added,
+mark.review-altered {
+  color: inherit;
+  border-radius: 3px;
+}
+
+mark.review-added {
+  background: var(--review-added);
+  box-shadow: inset 0 -2px 0 var(--danger);
+}
+
+mark.review-altered {
+  background: var(--review-altered);
+}
+
+.review-side {
+  color: var(--review-side);
+}
+
+.review-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+  font-size: 0.88rem;
+  color: var(--ink-muted);
+}
+
+.review-legend mark {
+  padding: 0 4px;
+  color: var(--ink);
 }
 
 .btn {
@@ -466,6 +529,209 @@ textarea.form-input {
   display: flex;
   gap: 8px;
   margin-top: 14px;
+}
+
+.support-intro {
+  margin: 0 0 8px;
+}
+
+.support-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.support-item {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.support-item p {
+  margin: 0;
+}
+
+.support-item .support-statement {
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+
+.support-item dl {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  gap: 6px 12px;
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+
+.support-item dt {
+  color: var(--ink-muted);
+}
+
+.support-item dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.support-item dd p + p {
+  margin-top: 4px;
+}
+
+.support-warning {
+  color: var(--danger);
+}
+
+.support-item a,
+.support-about a {
+  color: var(--accent);
+}
+
+.support-about {
+  margin-top: 12px;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.support-about summary {
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+
+.support-about p {
+  margin: 8px 0;
+}
+
+.support-about ul {
+  margin: 0;
+  padding-left: 20px;
+}
+
+@media (max-width: 560px) {
+  .support-item dl {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+
+  .support-item dd {
+    margin-bottom: 6px;
+  }
+}
+
+.section-toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-right: 14px;
+}
+
+.section-toggle-row .section-toggle {
+  flex: 1;
+}
+
+.help-btn {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--accent);
+  font: inherit;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.help-btn:hover {
+  border-color: var(--accent);
+}
+
+.api-key-help {
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+
+.api-key-help p {
+  margin: 8px 0;
+}
+
+.api-key-help h4 {
+  margin: 16px 0 0;
+}
+
+.api-key-help a {
+  color: var(--accent);
+}
+
+.api-key-help details {
+  margin-top: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.api-key-help summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.api-key-help ol {
+  margin: 8px 0 0;
+  padding-left: 20px;
+}
+
+.api-key-help li + li {
+  margin-top: 6px;
+}
+
+.site-header:has(.fda-notice[open]) {
+  align-items: flex-start;
+}
+
+.header-actions .btn {
+  white-space: nowrap;
+}
+
+.fda-notice {
+  max-width: 820px;
+  margin-top: 8px;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.fda-notice summary {
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+
+.fda-notice-more,
+.fda-notice a {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.fda-notice-body {
+  margin-top: 8px;
+  padding: 4px 16px 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.fda-notice-body p {
+  margin: 8px 0;
+}
+
+.fda-notice-body ol,
+.fda-notice-body ul {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.fda-notice-body li + li {
+  margin-top: 4px;
 }
 
 @media (max-width: 980px) {

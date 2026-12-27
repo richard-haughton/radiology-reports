@@ -13,9 +13,12 @@ var _unsubscribePhraseHandlingFolders = null;
 var _toastTimer = null;
 var _reportHistory = [];
 var _reportHistoryIndex = -1;
-var DESIRED_OUTPUT_TEXT_KEY = 'reportGenerator.desiredOutputDraft';
-var DESIRED_OUTPUT_ENABLED_KEY = 'reportGenerator.desiredOutputLearningEnabled';
-var ADAPTIVE_GUIDANCE_KEY = 'reportGenerator.adaptiveGuidanceByMode';
+// Left in browsers by the removed learning feature; may contain pasted report text.
+var RETIRED_STORAGE_KEYS = [
+  'reportGenerator.desiredOutputDraft',
+  'reportGenerator.desiredOutputLearningEnabled',
+  'reportGenerator.adaptiveGuidanceByMode'
+];
 var AI_SELECTION_KEY = 'reportGenerator.aiSelection';
 var AI_PROVIDER_CONFIG = {
   openai: {
@@ -94,7 +97,9 @@ document.addEventListener('DOMContentLoaded', function() {
   bindReportEvents();
   initOpenAiKeyControls();
   initAiSettingsToggle();
-  initDesiredOutputLearningUi();
+  clearRetiredStorage();
+  initDraftReview();
+  initDraftSupport();
 
   appAuth.onAuthStateChanged(function(user) {
     if (!user) {
@@ -185,6 +190,17 @@ function bindReportEvents() {
   if (createTemplateCancelBtn) {
     createTemplateCancelBtn.addEventListener('click', function() {
       var dialog = document.getElementById('create-template-dialog');
+      if (dialog) dialog.close();
+    });
+  }
+
+  var apiKeyHelpBtn = document.getElementById('btn-api-key-help');
+  if (apiKeyHelpBtn) apiKeyHelpBtn.addEventListener('click', openApiKeyHelp);
+
+  var apiKeyHelpCloseBtn = document.getElementById('btn-api-key-help-close');
+  if (apiKeyHelpCloseBtn) {
+    apiKeyHelpCloseBtn.addEventListener('click', function() {
+      var dialog = document.getElementById('api-key-help-dialog');
       if (dialog) dialog.close();
     });
   }
@@ -300,26 +316,6 @@ function bindReportEvents() {
   if (phraseChecklist) {
     phraseChecklist.addEventListener('change', handlePhraseChecklistChange);
   }
-
-  var applyDesiredLearningBtn = document.getElementById('btn-apply-desired-output-learning');
-  if (applyDesiredLearningBtn) applyDesiredLearningBtn.addEventListener('click', handleApplyDesiredOutputLearning);
-
-  var saveDesiredLearningBtn = document.getElementById('btn-save-desired-output-learning');
-  if (saveDesiredLearningBtn) saveDesiredLearningBtn.addEventListener('click', handleSaveDesiredOutputLearning);
-
-  var desiredOutputInput = document.getElementById('desired-output-input');
-  if (desiredOutputInput) {
-    desiredOutputInput.addEventListener('input', function() {
-      persistDesiredOutputDraft(desiredOutputInput.value || '');
-    });
-  }
-
-  var desiredLearningToggle = document.getElementById('desired-output-learning-toggle');
-  if (desiredLearningToggle) {
-    desiredLearningToggle.addEventListener('change', function() {
-      persistDesiredOutputLearningEnabled(desiredLearningToggle.checked);
-    });
-  }
 }
 
 function initOpenAiKeyControls() {
@@ -406,119 +402,14 @@ function initAiSettingsToggle() {
   });
 }
 
-function initDesiredOutputLearningUi() {
-  var toggleBtn = document.getElementById('btn-toggle-desired-output');
-  var bodyEl = document.getElementById('desired-output-body');
-  var desiredOutputInput = document.getElementById('desired-output-input');
-  var desiredLearningToggle = document.getElementById('desired-output-learning-toggle');
-
-  if (desiredOutputInput) {
-    desiredOutputInput.value = loadDesiredOutputDraft();
-  }
-
-  if (desiredLearningToggle) {
-    desiredLearningToggle.checked = loadDesiredOutputLearningEnabled();
-  }
-
-  if (!toggleBtn || !bodyEl) return;
-  toggleBtn.addEventListener('click', function() {
-    var expanded = String(toggleBtn.getAttribute('aria-expanded') || 'false') === 'true';
-    var next = !expanded;
-    toggleBtn.setAttribute('aria-expanded', next ? 'true' : 'false');
-    bodyEl.style.display = next ? 'block' : 'none';
+function clearRetiredStorage() {
+  RETIRED_STORAGE_KEYS.forEach(function(key) {
+    try {
+      localStorage.removeItem(key);
+    } catch (err) {
+      // Ignore localStorage failures.
+    }
   });
-}
-
-function setDesiredOutputLearningStatus(message, isError) {
-  var el = document.getElementById('desired-output-learning-status');
-  if (!el) return;
-  el.textContent = message || '';
-  el.style.color = isError ? 'var(--danger)' : 'var(--ink-muted)';
-}
-
-function getDesiredOutputDraft() {
-  var input = document.getElementById('desired-output-input');
-  return input ? String(input.value || '').trim() : '';
-}
-
-function getDesiredOutputLearningEnabled() {
-  var toggle = document.getElementById('desired-output-learning-toggle');
-  return !!(toggle && toggle.checked);
-}
-
-function persistDesiredOutputDraft(value) {
-  try {
-    localStorage.setItem(DESIRED_OUTPUT_TEXT_KEY, String(value || ''));
-  } catch (err) {
-    // Ignore localStorage failures.
-  }
-}
-
-function loadDesiredOutputDraft() {
-  try {
-    return String(localStorage.getItem(DESIRED_OUTPUT_TEXT_KEY) || '');
-  } catch (err) {
-    return '';
-  }
-}
-
-function persistDesiredOutputLearningEnabled(enabled) {
-  try {
-    localStorage.setItem(DESIRED_OUTPUT_ENABLED_KEY, enabled ? '1' : '0');
-  } catch (err) {
-    // Ignore localStorage failures.
-  }
-}
-
-function loadDesiredOutputLearningEnabled() {
-  try {
-    var raw = String(localStorage.getItem(DESIRED_OUTPUT_ENABLED_KEY) || '').trim();
-    if (!raw) return true;
-    return raw !== '0';
-  } catch (err) {
-    return true;
-  }
-}
-
-function loadAdaptiveGuidanceMap() {
-  try {
-    var raw = String(localStorage.getItem(ADAPTIVE_GUIDANCE_KEY) || '').trim();
-    if (!raw) return {};
-    var parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return {};
-    return parsed;
-  } catch (err) {
-    return {};
-  }
-}
-
-function persistAdaptiveGuidanceMap(map) {
-  try {
-    localStorage.setItem(ADAPTIVE_GUIDANCE_KEY, JSON.stringify(map || {}));
-  } catch (err) {
-    // Ignore localStorage failures.
-  }
-}
-
-function getSavedAdaptiveGuidanceForMode(outputMode) {
-  var map = loadAdaptiveGuidanceMap();
-  var cleanMode = String(outputMode || 'full').trim() || 'full';
-  var entry = map[cleanMode] && typeof map[cleanMode] === 'object' ? map[cleanMode] : null;
-  return entry ? String(entry.guidance || '').trim() : '';
-}
-
-function saveAdaptiveGuidanceForMode(outputMode, guidance, meta) {
-  var cleanMode = String(outputMode || 'full').trim() || 'full';
-  var cleanGuidance = String(guidance || '').trim();
-  if (!cleanGuidance) return;
-
-  var map = loadAdaptiveGuidanceMap();
-  map[cleanMode] = {
-    guidance: cleanGuidance,
-    updatedAt: new Date().toISOString(),
-    source: meta && meta.source ? String(meta.source) : 'desired-output'
-  };
-  persistAdaptiveGuidanceMap(map);
 }
 
 function handleClearSavedOpenAiKey() {
@@ -645,10 +536,6 @@ function templateFoldersRef(uid) {
 
 function phraseHandlingFoldersRef(uid) {
   return userRef(uid).collection('phraseHandlingFolders');
-}
-
-function desiredOutputLearningsRef(uid) {
-  return userRef(uid).collection('desiredOutputLearnings');
 }
 
 function subscribeTemplates() {
@@ -1068,6 +955,18 @@ async function handleMoveTemplateFolder() {
   }
 }
 
+// Opens the API key instructions with the currently selected provider expanded.
+function openApiKeyHelp() {
+  var dialog = document.getElementById('api-key-help-dialog');
+  if (!dialog) return;
+  var selected = getSelectedAiProvider();
+  Object.keys(AI_PROVIDER_CONFIG).forEach(function(provider) {
+    var section = document.getElementById('api-key-help-' + provider);
+    if (section) section.open = provider === selected;
+  });
+  dialog.showModal();
+}
+
 function handleNewTemplate() {
   var dialog = document.getElementById('create-template-dialog');
   if (!dialog) return;
@@ -1209,6 +1108,8 @@ var DATE_TEXT_PATTERN = '(?:\\d{1,2}[\\/\\-]\\d{1,2}[\\/\\-]\\d{2,4}' +
   '|(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?,?\\s+\\d{2,4}' +
   '|\\d{1,2}(?:st|nd|rd|th)?\\s+(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\.?,?\\s+\\d{2,4})';
 
+var MONTH_NAME_PATTERN = '(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)';
+
 var MODALITY_TEXT_PATTERN = '(?:scan|study|exam(?:ination)?|radiograph|film|images?|CTA?|MRI?|MRA|x-?ray|ultrasound|sonogram|mammogram|PET(?:\\/CT)?|angiogram)';
 
 function toPriorReplacer(match, lead) {
@@ -1240,21 +1141,33 @@ var PHI_SCRUB_PATTERNS = [
       DATE_TEXT_PATTERN + '\\b', 'gi'),
     replace: toTrendPriorReplacer
   },
-  { label: 'NAME', regex: /\b(Patient(?:'s)?\s*Name|Pt\.?\s*Name)\s*([:#])\s*([^\n,;]+)/gi },
-  { label: 'MRN', regex: /\b(MRN|Medical Record Number|Medical Record No\.?|Med(?:ical)?\s*Rec(?:ord)?\s*#)\s*([:#]?)\s*([A-Za-z0-9-]{4,})/gi },
-  { label: 'ACCESSION', regex: /\b(Accession(?:\s*Number|\s*No\.?)?|Acc\s*#)\s*([:#]?)\s*([A-Za-z0-9-]{4,})/gi },
-  { label: 'DOB', regex: /\b(DOB|Date of Birth)\s*([:]?)\s*([^\n,;]+)/gi },
+  { label: 'NAME', regex: /\b(Patient(?:'s)?[ \t]*Name|Pt\.?[ \t]*Name)[ \t]*([:#])[ \t]*([^\n,;]+(?:,[ \t]*[A-Z][A-Za-z'-]+)?)/gi },
+  { label: 'NAME', regex: /\b(Patient|PATIENT|Pt|PT)[ \t]*(:)[ \t]*([A-Z][A-Za-z'-]+(?:,[ \t]*|[ \t]+)[A-Z][A-Za-z'-]*)/g },
+  { label: 'NAME', regex: /\b([Pp]atient|[Pp]t\.?)([ \t]+)([A-Z][a-z'-]+[ \t]+(?:[A-Z]\.?[ \t]+)?[A-Z][a-z'-]+)\b/g },
+  // Titles are case-sensitive so "MS" (multiple sclerosis) is left alone.
+  { label: 'NAME', regex: /\b(?:Mr|Mrs|Ms|Miss|Mx|Dr)\b\.?[ \t]+[A-Z][A-Za-z'-]+(?:[ \t]+[A-Z][a-z'-]+)?/g },
+  { label: 'MRN', regex: /\b(MRN|Medical Record Number|Medical Record No\.?|Med(?:ical)?[ \t]*Rec(?:ord)?[ \t]*#)[ \t]*([:#]?)[ \t]*([A-Za-z0-9-]{4,})/gi },
+  { label: 'ACCESSION', regex: /\b(Accession(?:[ \t]*Number|[ \t]*No\.?)?|Acc[ \t]*#)[ \t]*([:#]?)[ \t]*([A-Za-z0-9-]{4,})/gi },
+  { label: 'DOB', regex: /\b(DOB|Date of Birth)[ \t]*([:]?)[ \t]*([^\n,;]+)/gi },
+  // HIPAA Safe Harbor groups every age over 89 as "90 or older".
+  { label: 'AGE_OVER_89', regex: /\b(?:9\d|1[0-2]\d)(?=(?:[ \t]*-?[ \t]*(?:years?|yrs?)[ \t-]*old|[ \t]*-?[ \t]*(?:y\/?o)\b|[MF]\b|yo[MF]\b))/gi, replace: function() { return '90+'; } },
+  { label: 'AGE_OVER_89', regex: /\b(aged?[ \t]*:?[ \t]*)(?:9\d|1[0-2]\d)\b(?![ \t]*(?:mm|cm|%))/gi, replace: function(match, lead) { return lead + '90+'; } },
+  // Runs after the comparison rules above, so it only sees dates they left behind.
+  { label: 'DATE', regex: new RegExp('\\b' + DATE_TEXT_PATTERN + '\\b(?![ \\t]*(?:mm|cm)\\b)', 'gi') },
+  { label: 'DATE', regex: new RegExp('\\b' + MONTH_NAME_PATTERN + '\\.?[ \\t]+\\d{1,2}(?:st|nd|rd|th)?\\b(?![ \\t]*(?:mm|cm)\\b)', 'g') },
+  // Safe Harbor allows a year on its own, so month + year keeps the year.
+  { label: 'DATE', regex: new RegExp('\\b' + MONTH_NAME_PATTERN + '\\.?,?[ \\t]+((?:19|20)\\d{2})\\b', 'g'), replace: function(match, year) { return year; } },
+  { label: 'DATE', regex: /\b(?:0?[1-9]|1[0-2])\/((?:19|20)\d{2})\b/g, replace: function(match, year) { return year; } },
   { label: 'SSN', regex: /\b\d{3}-\d{2}-\d{4}\b/g },
   { label: 'PHONE', regex: /(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]\d{3}[-.\s]\d{4}\b/g },
   { label: 'EMAIL', regex: /\b[\w.+-]+@[\w-]+\.[A-Za-z]{2,}\b/g },
   { label: 'ADDRESS', regex: /\b\d{1,6}[ \t]+[A-Za-z0-9.,#-]+(?:[ \t]+[A-Za-z0-9.,#-]+){0,4}[ \t]+(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Lane|Ln|Drive|Dr|Court|Ct|Way|Circle|Cir)\.?\b/gi }
 ];
 
-// Best-effort removal of patient-identifying text (names, MRN, accession #, DOB, SSN,
-// phone, email, street address) and comparison-study dates (e.g. "compared to scan
-// 10/1/2025" -> "compared to prior") from free-text findings before they leave the
-// browser for a third-party LLM API.
-function scrubPhiFromFindings(text) {
+// Best-effort removal of patient-identifying text and dates before anything leaves
+// the browser for a third-party LLM API. Pattern matching cannot catch every
+// identifier (e.g. a bare name with no title or label), so the on-page warning stays.
+function scrubPhi(text) {
   var input = String(text || '');
   var counts = {};
 
@@ -1286,10 +1199,29 @@ function scrubPhiFromFindings(text) {
   return { text: input, redactions: redactions };
 }
 
-function notifyIfPhiScrubbed(scrubResult) {
-  if (!scrubResult || !scrubResult.redactions || !scrubResult.redactions.length) return;
+// Scrubs every string in an object of user-entered fields and combines the counts.
+function scrubPhiFields(fields) {
+  var values = {};
+  var counts = {};
+  Object.keys(fields).forEach(function(name) {
+    var scrubbed = scrubPhi(fields[name]);
+    values[name] = scrubbed.text.trim();
+    scrubbed.redactions.forEach(function(r) {
+      counts[r.type] = (counts[r.type] || 0) + r.count;
+    });
+  });
+  return {
+    values: values,
+    redactions: Object.keys(counts).map(function(type) {
+      return { type: type, count: counts[type] };
+    })
+  };
+}
 
-  var summary = scrubResult.redactions.map(function(r) {
+function notifyIfPhiScrubbed(redactions) {
+  if (!redactions || !redactions.length) return;
+
+  var summary = redactions.map(function(r) {
     return r.type + ' x' + r.count;
   }).join(', ');
 
@@ -1304,18 +1236,27 @@ async function handleGenerateReport() {
 
   if (!findingsEl || !outputEl) return;
 
-  var findingsScrub = scrubPhiFromFindings(findingsEl.value);
-  notifyIfPhiScrubbed(findingsScrub);
-  var findings = String(findingsScrub.text || '').trim();
   var selectedTemplate = getSelectedTemplate();
   var templateState = getTemplateEditorState();
-  var templateText = templateState.body || (selectedTemplate ? selectedTemplate.body : '');
   var outputMode = getReportOutputMode();
   var chatModeEnabled = getReportChatModeEnabled();
-  var studyType = getReportStudyType();
-  var indication = getReportIndication();
-  var desiredOutputDraft = getDesiredOutputDraft();
-  var desiredLearningEnabled = getDesiredOutputLearningEnabled();
+
+  // Everything the user typed or saved goes through the scrubber; below this
+  // point only the scrubbed values may be used.
+  var scrub = scrubPhiFields({
+    findings: findingsEl.value,
+    studyType: getReportStudyType(),
+    indication: getReportIndication(),
+    templateText: templateState.body || (selectedTemplate ? selectedTemplate.body : ''),
+    phraseHandlingText: getActivePhraseHandlingText()
+  });
+  notifyIfPhiScrubbed(scrub.redactions);
+  var findings = scrub.values.findings;
+  var studyType = scrub.values.studyType;
+  var indication = scrub.values.indication;
+  var templateText = scrub.values.templateText;
+  var phraseHandlingText = scrub.values.phraseHandlingText;
+  var reviewSources = [findings, indication, studyType];
 
   if (!findings && !isFullReportMode(outputMode)) {
     setReportStatus('Enter findings input for this generation mode.', true);
@@ -1333,24 +1274,10 @@ async function handleGenerateReport() {
         findings: findings,
         studyType: studyType,
         indication: indication,
-        phraseHandlingText: getActivePhraseHandlingText()
+        phraseHandlingText: phraseHandlingText
       });
       setReportStatus('Comprehensive template generated. Building report draft...', false);
     }
-
-    var adaptiveGuidance = await prepareAdaptiveGuidanceForGeneration({
-      provider: getSelectedAiProvider(),
-      model: getSelectedAiModel(),
-      outputMode: outputMode,
-      findings: findings,
-      studyType: studyType,
-      indication: indication,
-      templateText: templateText,
-      currentDraft: String(outputEl.value || '').trim(),
-      desiredOutputDraft: desiredOutputDraft,
-      desiredLearningEnabled: desiredLearningEnabled,
-      announceProgress: true
-    });
 
     var response = await generateWithBrowserAiProvider({
       provider: getSelectedAiProvider(),
@@ -1361,19 +1288,22 @@ async function handleGenerateReport() {
       studyType: studyType,
       indication: indication,
       templateText: templateText,
-      phraseHandlingText: getActivePhraseHandlingText(),
-      desiredOutputDraft: desiredLearningEnabled ? desiredOutputDraft : '',
-      adaptiveGuidance: adaptiveGuidance
+      phraseHandlingText: phraseHandlingText
     });
 
     var data = response && response.data ? response.data : {};
-    setReportOutputAndRecord(formatReportOutputFromData(data, outputMode, templateText));
+    setReportOutputAndRecord(requireReportText(formatReportOutputFromData(data, outputMode, templateText)), reviewSources, outputMode);
 
     if (chatModeEnabled) {
       var initialQuestions = normalizeFollowUpQuestions(data && data.followUpQuestions);
       if (initialQuestions.length) {
         setReportStatus('CHAT mode: asking follow-up questions...', false);
         var answers = collectFollowUpAnswers(initialQuestions);
+        answers = answers.map(function(item) {
+          var scrubbedAnswer = scrubPhi(item.answer);
+          notifyIfPhiScrubbed(scrubbedAnswer.redactions);
+          return { question: item.question, answer: scrubbedAnswer.text };
+        });
         if (answers.length) {
           setReportStatus('CHAT mode: refining report with your answers...', false);
           var refinement = await generateWithBrowserAiProvider({
@@ -1385,17 +1315,16 @@ async function handleGenerateReport() {
               studyType: studyType,
               indication: indication,
               templateText: templateText,
-              phraseHandlingText: getActivePhraseHandlingText(),
-              desiredOutputDraft: desiredLearningEnabled ? desiredOutputDraft : '',
-              adaptiveGuidance: adaptiveGuidance,
+              phraseHandlingText: phraseHandlingText,
               initialDraft: data,
               followUpAnswers: answers
             })
           });
           var refinementData = refinement && refinement.data ? refinement.data : {};
-          setReportOutputAndRecord(formatReportOutputFromData(refinementData, outputMode, templateText));
+          setReportOutputAndRecord(requireReportText(formatReportOutputFromData(refinementData, outputMode, templateText)), reviewSources.concat(answers.map(function(item) { return item.answer; })), outputMode);
           setReportStatus('CHAT mode: draft refined with follow-up answers.', false);
           showToast('CHAT refinement complete.');
+          loadDraftSupport();
           return;
         }
       }
@@ -1403,9 +1332,18 @@ async function handleGenerateReport() {
 
     setReportStatus('Draft generated.', false);
     showToast('Report draft generated.');
+    loadDraftSupport();
   } catch (err) {
     setReportStatus((err && err.message) || 'Failed to generate report.', true);
   }
+}
+
+// Stops a blank draft from being shown as a successful one.
+function requireReportText(text) {
+  if (!String(text || '').trim()) {
+    throw new Error('The AI response did not contain a report. Please try again.');
+  }
+  return text;
 }
 
 // Keeps an in-session history of generated drafts so the user can step back
@@ -1413,18 +1351,27 @@ async function handleGenerateReport() {
 function saveCurrentReportHistoryEdits() {
   var outputEl = document.getElementById('report-output');
   if (!outputEl || _reportHistoryIndex < 0 || _reportHistoryIndex >= _reportHistory.length) return;
-  _reportHistory[_reportHistoryIndex] = outputEl.value;
+  _reportHistory[_reportHistoryIndex].text = outputEl.value;
 }
 
-function setReportOutputAndRecord(text) {
+// reviewSources: the user's own text for this draft. Anything in the draft that it
+// does not support is highlighted for review.
+function setReportOutputAndRecord(text, reviewSources, mode) {
   var outputEl = document.getElementById('report-output');
   if (!outputEl) return;
 
   saveCurrentReportHistoryEdits();
-  _reportHistory.push(String(text || ''));
+  _reportHistory.push({
+    text: String(text || ''),
+    review: DraftReview.analyze(text, reviewSources),
+    mode: mode,
+    sources: reviewSources,
+    support: null
+  });
   _reportHistoryIndex = _reportHistory.length - 1;
-  outputEl.value = _reportHistory[_reportHistoryIndex];
+  outputEl.value = _reportHistory[_reportHistoryIndex].text;
   updateReportHistoryNav();
+  renderDraftReview();
 }
 
 function navigateReportHistory(index) {
@@ -1433,8 +1380,209 @@ function navigateReportHistory(index) {
 
   saveCurrentReportHistoryEdits();
   _reportHistoryIndex = index;
-  outputEl.value = _reportHistory[index];
+  outputEl.value = _reportHistory[index].text;
   updateReportHistoryNav();
+  renderDraftReview();
+}
+
+// A textarea cannot color parts of its text, so its own text is transparent and a
+// layer behind it draws the same text with colors, at the same size and scroll position.
+// Any code that sets the textarea's value must call renderDraftReview().
+function initDraftReview() {
+  var outputEl = document.getElementById('report-output');
+  if (!outputEl) return;
+
+  outputEl.addEventListener('input', renderDraftReview);
+  outputEl.addEventListener('scroll', syncDraftReviewLayer);
+  // Covers text the browser restores after a reload or Back.
+  window.addEventListener('pageshow', renderDraftReview);
+  if (window.ResizeObserver) new ResizeObserver(syncDraftReviewLayer).observe(outputEl);
+}
+
+function syncDraftReviewLayer() {
+  var outputEl = document.getElementById('report-output');
+  var layer = document.getElementById('report-output-marks');
+  if (!outputEl || !layer) return;
+
+  // clientWidth leaves out the scrollbar, so lines wrap at the same place in both.
+  layer.style.width = outputEl.clientWidth + 'px';
+  layer.style.height = outputEl.clientHeight + 'px';
+  layer.scrollTop = outputEl.scrollTop;
+}
+
+// Escapes text for the marks layer and wraps laterality words. R and L are matched
+// only as capitals standing alone, so "L5" and "L-spine" are left out.
+function highlightSides(text) {
+  var pattern = /\b(?:(?:[Rr]ight|[Ll]eft|RIGHT|LEFT|[Bb]ilateral(?:ly)?|BILATERAL(?:LY)?|[Uu]nilateral(?:ly)?|[Ii]psilateral|[Cc]ontralateral|[Bb]oth)|[Rr]t|[Ll]t|RT|LT|R[UML]L|L[UL]L|[RL][UL]Q|[RL](?![\/.-]))\b/g;
+  var html = '';
+  var at = 0;
+  text.replace(pattern, function(word, offset) {
+    html += escapeHtmlText(text.slice(at, offset)) + '<span class="review-side">' + escapeHtmlText(word) + '</span>';
+    at = offset + word.length;
+    return word;
+  });
+  return html + escapeHtmlText(text.slice(at));
+}
+
+function renderDraftReview() {
+  var outputEl = document.getElementById('report-output');
+  var layer = document.getElementById('report-output-marks');
+  var summary = document.getElementById('report-review-summary');
+  if (!outputEl || !layer) return;
+
+  var text = outputEl.value;
+  var entry = _reportHistory[_reportHistoryIndex];
+  var marks = entry ? DraftReview.locate(text, entry.review) : [];
+  var counts = { added: 0, altered: 0 };
+  var html = '';
+  var at = 0;
+
+  marks.forEach(function(mark) {
+    counts[mark.kind] += 1;
+    html += highlightSides(text.slice(at, mark.start)) +
+      '<mark class="review-' + mark.kind + '">' + highlightSides(text.slice(mark.start, mark.end)) + '</mark>';
+    at = mark.end;
+  });
+  // The trailing newline keeps the last line's height when the text ends in a line break.
+  layer.innerHTML = html + highlightSides(text.slice(at)) + '\n';
+
+  if (summary) {
+    summary.textContent = entry && text.trim()
+      ? counts.added + ' red and ' + counts.altered + ' yellow passages to review.'
+      : '';
+  }
+  syncDraftReviewLayer();
+  renderDraftSupport();
+}
+
+function initDraftSupport() {
+  var button = document.getElementById('btn-check-support');
+  var list = document.getElementById('support-guidelines');
+  if (button) button.addEventListener('click', loadDraftSupport);
+  if (list) {
+    list.innerHTML = DraftSupport.GUIDELINES.map(function(g) {
+      return '<li>' + guidelineLinkHtml(g) + '</li>';
+    }).join('');
+  }
+  renderDraftSupport();
+}
+
+// Runs as its own request after the draft, so a failure here never costs the user the draft.
+// The result belongs to the draft it was requested for, even if the user has moved to another.
+async function loadDraftSupport() {
+  var outputEl = document.getElementById('report-output');
+  var entry = _reportHistory[_reportHistoryIndex];
+  if (!outputEl || !entry || !DraftSupport.supportsMode(entry.mode)) return;
+  if (entry.support && entry.support.state === 'loading') return;
+
+  var original = DraftSupport.statementsOf(outputEl.value, entry.mode);
+  if (!original.length) {
+    renderDraftSupport();
+    return;
+  }
+
+  // The draft may have been edited since it was generated, so it is scrubbed again.
+  var redactions = [];
+  function scrub(text) {
+    var result = scrubPhi(text);
+    redactions = redactions.concat(result.redactions);
+    return result.text.trim();
+  }
+  var statements = original.map(scrub);
+  var sources = entry.sources.map(scrub).filter(Boolean);
+  notifyIfPhiScrubbed(redactions);
+
+  var support = { state: 'loading', key: original.join('\n'), items: [], message: '' };
+  entry.support = support;
+  renderDraftSupport();
+
+  try {
+    var response = await generateWithBrowserAiProvider({
+      provider: getSelectedAiProvider(),
+      model: getSelectedAiModel(),
+      promptOverride: DraftSupport.buildPrompt({ statements: statements, sources: sources })
+    });
+    var items = DraftSupport.resolve(response && response.data, statements, sources);
+    if (!items) throw new Error('The AI response could not be read.');
+    support.items = items;
+    support.state = 'ready';
+  } catch (err) {
+    support.state = 'error';
+    support.message = (err && err.message) || 'The request failed.';
+  }
+  renderDraftSupport();
+}
+
+function guidelineLinkHtml(g) {
+  return '<a href="' + escapeHtmlAttr(g.url) + '" target="_blank" rel="noopener noreferrer">' + escapeHtmlText(g.name) + '</a> (' + escapeHtmlText(g.edition) + ')';
+}
+
+function supportItemHtml(item) {
+  function row(label, html) {
+    return '<dt>' + label + '</dt><dd>' + html + '</dd>';
+  }
+  var html = '<li class="support-item"><p class="support-statement">' + escapeHtmlText(item.statement) + '</p>';
+  if (!item.returned) {
+    return html + '<p class="support-warning">The AI model returned no support for this line. Check it yourself.</p></li>';
+  }
+
+  html += '<dl>';
+  html += row('Your findings', item.findings.length
+    ? item.findings.map(function(f) {
+      return '<p>&ldquo;' + escapeHtmlText(f.text) + '&rdquo;' +
+        (f.verified ? '' : ' <span class="support-warning">Not found in what you entered.</span>') + '</p>';
+    }).join('')
+    : '<span class="support-warning">Nothing you entered was matched to this line.</span>');
+  if (item.reasoning) html += row('Reasoning', escapeHtmlText(item.reasoning));
+  html += row('Guideline', item.guidelines.length
+    ? item.guidelines.map(function(g) {
+      return '<p>' + guidelineLinkHtml(g) + '<br><span class="muted">' + escapeHtmlText(g.scope) + '</span>' +
+        (g.note ? ' <span class="support-warning">' + escapeHtmlText(g.note) + '</span>' : '') + '</p>';
+    }).join('') + (item.guidelineFit ? '<p>' + escapeHtmlText(item.guidelineFit) + '</p>' : '')
+    : 'None matched. Any diagnosis or recommendation here comes from the AI model&#039;s general knowledge.');
+  if (item.missing.length) html += row('Not provided', escapeHtmlText(item.missing.join('; ')));
+  return html + '</dl></li>';
+}
+
+function renderDraftSupport() {
+  var outputEl = document.getElementById('report-output');
+  var list = document.getElementById('support-list');
+  var status = document.getElementById('support-status');
+  var button = document.getElementById('btn-check-support');
+  if (!outputEl || !list || !status || !button) return;
+
+  var entry = _reportHistory[_reportHistoryIndex];
+  var support = entry && entry.support;
+  var state = support ? support.state : '';
+  var statements = entry ? DraftSupport.statementsOf(outputEl.value, entry.mode) : [];
+  var message = '';
+  if (!entry) {
+    message = 'Generate a draft to see what supports each impression or differential line.';
+  } else if (!DraftSupport.supportsMode(entry.mode)) {
+    message = 'Improve Finding only rewords your text, so there is no diagnosis or recommendation to support.';
+  } else if (!statements.length) {
+    message = 'This draft has no impression to check.';
+  } else if (state === 'loading') {
+    message = 'Finding support for each line...';
+  } else if (state === 'error') {
+    message = 'Could not load support: ' + support.message;
+  } else if (state === 'ready') {
+    message = support.key === statements.join('\n') ? '' : 'The draft has changed since this was checked.';
+  } else {
+    message = 'This draft has not been checked.';
+  }
+
+  if (status.textContent !== message) status.textContent = message;
+  status.classList.toggle('support-warning', state === 'error' || (state === 'ready' && !!message));
+  button.disabled = !statements.length || !DraftSupport.supportsMode(entry.mode) || state === 'loading';
+  button.textContent = state === 'ready' || state === 'error' ? 'Check again' : 'Check support';
+
+  // Rebuilt only when the content changes, so typing in the draft stays fast.
+  var html = state === 'ready' ? support.items.map(supportItemHtml).join('') : '';
+  if (list._html !== html) {
+    list._html = html;
+    list.innerHTML = html;
+  }
 }
 
 function updateReportHistoryNav() {
@@ -1449,93 +1597,6 @@ function updateReportHistoryNav() {
   if (nextBtn) nextBtn.disabled = _reportHistoryIndex < 0 || isLatest;
   if (latestBtn) latestBtn.style.display = total > 1 && !isLatest ? '' : 'none';
   if (label) label.textContent = total ? (_reportHistoryIndex + 1) + ' / ' + total : '';
-}
-
-async function handleApplyDesiredOutputLearning() {
-  var outputMode = getReportOutputMode();
-  var findingsScrub = scrubPhiFromFindings((document.getElementById('report-findings-input') || {}).value);
-  notifyIfPhiScrubbed(findingsScrub);
-  var findings = String(findingsScrub.text || '').trim();
-  var outputText = String((document.getElementById('report-output') || {}).value || '').trim();
-  var desiredOutputDraft = getDesiredOutputDraft();
-
-  if (!desiredOutputDraft) {
-    setDesiredOutputLearningStatus('Paste a final draft first.', true);
-    return;
-  }
-
-  try {
-    setDesiredOutputLearningStatus('Applying desired output learning...', false);
-    await prepareAdaptiveGuidanceForGeneration({
-      provider: getSelectedAiProvider(),
-      model: getSelectedAiModel(),
-      outputMode: outputMode,
-      findings: findings,
-      studyType: getReportStudyType(),
-      indication: getReportIndication(),
-      templateText: (getTemplateEditorState() || {}).body || '',
-      currentDraft: outputText,
-      desiredOutputDraft: desiredOutputDraft,
-      desiredLearningEnabled: true,
-      announceProgress: false,
-      forceLearning: true
-    });
-
-    setDesiredOutputLearningStatus('Desired output learning updated for this generation mode.', false);
-    setReportStatus('Algorithm guidance updated from desired output.', false);
-    showToast('Desired output learning applied.');
-  } catch (err) {
-    var msg = (err && err.message) || 'Failed to apply desired output learning.';
-    setDesiredOutputLearningStatus(msg, true);
-    setReportStatus(msg, true);
-  }
-}
-
-async function handleSaveDesiredOutputLearning() {
-  if (!_uid) {
-    setDesiredOutputLearningStatus('Sign in first to save learning.', true);
-    return;
-  }
-
-  var outputMode = getReportOutputMode();
-  var findings = String((document.getElementById('report-findings-input') || {}).value || '').trim();
-  var desiredOutputDraft = getDesiredOutputDraft();
-  var generatedDraft = String((document.getElementById('report-output') || {}).value || '').trim();
-
-  if (!desiredOutputDraft) {
-    setDesiredOutputLearningStatus('Paste a final draft first.', true);
-    return;
-  }
-
-  if (!findings) {
-    setDesiredOutputLearningStatus('Enter findings input before saving learning.', true);
-    return;
-  }
-
-  var payload = {
-    findingsInput: findings,
-    generationMode: outputMode,
-    desiredOutputDraft: desiredOutputDraft,
-    generatedDraft: generatedDraft,
-    studyType: getReportStudyType(),
-    indication: getReportIndication(),
-    aiProvider: getSelectedAiProvider(),
-    aiModel: getSelectedAiModel(),
-    createdAt: firebase.firestore.FieldValue.serverTimestamp(),
-    updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-  };
-
-  try {
-    setDesiredOutputLearningStatus('Saving desired output learning...', false);
-    await desiredOutputLearningsRef(_uid).add(payload);
-    setDesiredOutputLearningStatus('Desired output learning saved to Firebase.', false);
-    setReportStatus('Desired output learning saved.', false);
-    showToast('Desired output learning saved.');
-  } catch (err) {
-    var msg = (err && err.message) || 'Failed to save desired output learning.';
-    setDesiredOutputLearningStatus(msg, true);
-    setReportStatus(msg, true);
-  }
 }
 
 function handleCopyReportOutput() {
@@ -1650,7 +1711,7 @@ function collapseSectionsToFindingsAndImpression(sections, templateText) {
   orderedKeys.forEach(function(key) {
     var canonical = String(key || '').trim().toLowerCase();
     var value = input[key];
-    var narrative = normalizeSectionNarrative(key, value);
+    var narrative = String(value || '').trim();
 
     if (!canonical) return;
     if (canonical === 'other' && !String(value || '').trim()) return;
@@ -1659,13 +1720,13 @@ function collapseSectionsToFindingsAndImpression(sections, templateText) {
       return;
     }
     if (isNonFindingsSection(canonical)) return;
-    if (!narrative) return;
 
     if (canonical === 'findings') {
-      findingsParts.push(narrative);
+      if (narrative) findingsParts.push(narrative);
       return;
     }
 
+    // An empty section keeps its heading so the gap is visible to the radiologist.
     var style = styleByCanonical[canonical] || {
       label: key,
       separator: ':',
@@ -1729,7 +1790,7 @@ function formatReportOutputFromData(data, outputMode, templateText) {
   if (templateFormatted) return templateFormatted;
 
   return ordered.map(function(key) {
-    return String(key) + ':\n' + normalizeSectionNarrative(key, sections[key]);
+    return String(key) + ':\n' + String(sections[key] || '').trim();
   }).join('\n\n');
 }
 
@@ -1746,19 +1807,29 @@ function formatSectionsUsingTemplateLayout(sections, templateText) {
   });
 
   var rendered = [];
+  var renderedKeys = [];
   var used = {};
 
   templateStyles.forEach(function(style) {
     var actualKey = canonicalToActual[style.canonicalKey];
     if (!actualKey || used[actualKey]) return;
     used[actualKey] = true;
-    rendered.push(renderSectionWithStyle(style, normalizeSectionNarrative(style.label, sections[actualKey])));
+    renderedKeys.push(style.canonicalKey);
+    rendered.push(renderSectionWithStyle(style, String(sections[actualKey] || '').trim()));
   });
 
   orderedKeys.forEach(function(key) {
     if (used[key]) return;
-    rendered.push(String(key) + ':\n' + normalizeSectionNarrative(key, sections[key]));
+    renderedKeys.push(String(key).trim().toLowerCase());
+    rendered.push(String(key) + ':\n' + String(sections[key] || '').trim());
   });
+
+  // A template may list Impression but no Findings heading; Impression still follows Findings.
+  var findingsAt = renderedKeys.indexOf('findings');
+  var impressionAt = renderedKeys.indexOf('impression');
+  if (impressionAt !== -1 && findingsAt > impressionAt) {
+    rendered.splice(findingsAt, 0, rendered.splice(impressionAt, 1)[0]);
+  }
 
   return rendered.filter(Boolean).join('\n\n').trim();
 }
@@ -1802,44 +1873,6 @@ function renderSectionWithStyle(style, narrative) {
   }
 
   return header + '\n' + text;
-}
-
-function normalizeSectionNarrative(sectionName, sectionText) {
-  var clean = String(sectionText || '').trim();
-  var fallback = getSectionPertinentNegativeFallback(sectionName);
-
-  if (!clean) return fallback || '';
-  if (looksLikeMissingSectionPlaceholder(clean) && fallback) return fallback;
-  return clean;
-}
-
-function looksLikeMissingSectionPlaceholder(text) {
-  var clean = String(text || '').trim();
-  if (!clean) return true;
-
-  return /not specifically described|not described|not mentioned|not provided|not visualized|not evaluated|cannot be assessed|nondiagnostic|limited evaluation/i.test(clean);
-}
-
-function getSectionPertinentNegativeFallback(sectionName) {
-  var name = String(sectionName || '').toLowerCase();
-  if (!name) return '';
-
-  if (/kidney|renal|ureter/.test(name)) return 'No hydronephrosis or hydroureter.';
-  if (/liver|hepatic/.test(name)) return 'No focal hepatic lesion.';
-  if (/gallbladder|biliary|bile duct/.test(name)) return 'No gallbladder distention or biliary ductal dilatation.';
-  if (/pancrea/.test(name)) return 'No peripancreatic inflammatory change or ductal dilatation.';
-  if (/spleen|splenic/.test(name)) return 'No splenomegaly or focal splenic lesion.';
-  if (/adrenal/.test(name)) return 'No adrenal nodule.';
-  if (/bowel|intestin|colon|small bowel|large bowel/.test(name)) return 'No bowel obstruction or focal bowel wall thickening.';
-  if (/appendix|appendiceal/.test(name)) return 'No periappendiceal inflammatory change.';
-  if (/bladder|urinary bladder/.test(name)) return 'No focal urinary bladder wall thickening.';
-  if (/reproductive|uterus|ovar|adnexa|prostate|seminal/.test(name)) return 'No acute abnormality identified.';
-  if (/peritone|mesenter|retroperitone/.test(name)) return 'No ascites or free intraperitoneal air.';
-  if (/vascul|aorta|arter/.test(name)) return 'No abdominal aortic aneurysm.';
-  if (/lymph|node|adenopathy/.test(name)) return 'No pathologically enlarged lymph nodes.';
-  if (/lung|pleura|lower chest|thorax/.test(name)) return 'No pleural effusion or focal basilar airspace opacity.';
-  if (/bones|osseous|skeleton|spine/.test(name)) return 'No acute osseous abnormality.';
-  return '';
 }
 
 function normalizeFollowUpQuestions(questions) {
@@ -1912,21 +1945,22 @@ function getDifferentialDiagnosisRules() {
   ];
 }
 
+function getLimitationRule() {
+  return 'If the input says a structure was not visualized, not evaluated, or limited, keep that statement and every other finding given for that structure. ' +
+    'Do not add normal or negative statements about that structure, and do not use default text that contradicts the limitation.';
+}
+
 function buildChatRefinementPrompt(payload) {
   var system = [
     'You are a subspecialty-experienced radiologist refining a report draft using user-provided clarifications.',
     'Return valid JSON only. Do not return markdown fences or prose outside JSON.',
     'Do not invent findings that are not in the original input or follow-up answers.',
-    'Never use placeholders like "Not specifically described" or "Not evaluated" for unremarkable sections.',
-    'When no positive finding is present in a section, use concise anatomy-appropriate pertinent negatives.',
+    getLimitationRule(),
+    'When the input says nothing about a section, use concise anatomy-appropriate pertinent negatives.',
     'Apply phraseHandlingRules exactly when they are provided.'
   ].join('\n');
 
   var outputMode = String(payload.outputMode || 'full').trim();
-  var adaptiveGuidance = String(payload.adaptiveGuidance || '').trim();
-  if (adaptiveGuidance) {
-    system += '\nAdaptive guidance from user final drafts for this mode:\n' + adaptiveGuidance;
-  }
   if (isImpressionMode(outputMode)) {
     system += '\n' + getImpressionStyleRules().join('\n');
     system += '\nPrioritize highest-risk and management-changing abnormalities first, and avoid hedging when a leading diagnosis is supported.';
@@ -1956,8 +1990,6 @@ function buildChatRefinementPrompt(payload) {
     templateFields: extractTemplateFieldNames(payload.templateText || ''),
     templateSectionDefaults: extractTemplateSectionDefaults(payload.templateText || ''),
     phraseHandlingRules: payload.phraseHandlingText || '',
-    desiredOutputDraft: payload.desiredOutputDraft || '',
-    adaptiveGuidance: adaptiveGuidance,
     initialDraft: payload.initialDraft || {},
     followUpClarifications: payload.followUpAnswers || []
   };
@@ -2518,14 +2550,16 @@ function handleUseTemplateDirect() {
     return;
   }
 
+  // Template text describes a typical study, not this patient, so it is marked like any other addition.
+  var reviewSources = [(document.getElementById('report-findings-input') || {}).value, getReportIndication(), getReportStudyType()];
   var parsedSections = parseReportSectionsFromText(body);
   var parsedKeys = dedupeSectionKeys(Object.keys(parsedSections));
   if (parsedKeys.length) {
     var filteredSections = filterReportSections(parsedSections, getFindingsImpressionOnlyEnabled());
     var formatted = formatSectionsUsingTemplateLayout(filteredSections, body);
-    setReportOutputAndRecord(formatted || body);
+    setReportOutputAndRecord(formatted || body, reviewSources, 'full');
   } else {
-    setReportOutputAndRecord(body);
+    setReportOutputAndRecord(body, reviewSources, 'full');
   }
 
   setReportStatus('Template placed in output. Edit as needed.', false);
@@ -2558,18 +2592,14 @@ function buildReportPrompt(payload) {
   var chatModeEnabled = !!payload.chatModeEnabled;
   var templateText = String(payload.templateText || '').trim();
   var hasTemplate = !!templateText;
-  var adaptiveGuidance = String(payload.adaptiveGuidance || '').trim();
 
   var instructions = [
     'You are a subspecialty-experienced radiologist generating a high-quality diagnostic report draft.',
     'Return valid JSON only. Do not return markdown fences or prose outside JSON.',
     'Do not invent findings that are not in the input. Use medically appropriate uncertainty language when needed.',
-    'Apply phraseHandlingRules exactly when they are provided.'
+    'Apply phraseHandlingRules exactly when they are provided.',
+    getLimitationRule()
   ];
-
-  if (adaptiveGuidance) {
-    instructions.push('Adaptive guidance from prior user final drafts for this mode:\n' + adaptiveGuidance);
-  }
 
   if (outputMode === 'impression') {
     instructions.push('Generate only the Impression text directly from findings and prioritize clinically important conclusions.');
@@ -2594,8 +2624,7 @@ function buildReportPrompt(payload) {
     }
     instructions.push('Findings that do not match any template field must go into an Other section.');
     instructions.push('If no input findings apply to a template field, keep that field text exactly the same as templateSectionDefaults for that field.');
-    instructions.push('Never replace a section with placeholder text like "Not specifically described", "Not evaluated", or "Not mentioned".');
-    instructions.push('If a section has no positive finding, preserve or provide concise anatomy-appropriate pertinent negatives instead.');
+    instructions.push('If the input says nothing about a section and it has no default text, provide concise anatomy-appropriate pertinent negatives.');
     instructions.push('If the template does not contain Impression, include an Impression section at the end.');
     instructions.push.apply(instructions, getImpressionStyleRules());
   } else {
@@ -2644,93 +2673,13 @@ function buildReportPrompt(payload) {
     templateText: templateText,
     templateFields: extractTemplateFieldNames(templateText),
     templateSectionDefaults: extractTemplateSectionDefaults(templateText),
-    phraseHandlingRules: payload.phraseHandlingText || '',
-    desiredOutputDraft: payload.desiredOutputDraft || '',
-    adaptiveGuidance: adaptiveGuidance
+    phraseHandlingRules: payload.phraseHandlingText || ''
   };
 
   return {
     system: instructions.join('\n'),
     user: JSON.stringify(context)
   };
-}
-
-function buildAdaptiveGuidancePrompt(payload) {
-  var system = [
-    'You are improving a radiology report generation algorithm from supervised user edits.',
-    'Return valid JSON only. Do not return markdown fences or prose outside JSON.',
-    'Output shape must be exactly: {"guidance":"..."}.',
-    'Produce concise, implementation-ready guidance that can be appended to future prompt instructions.',
-    'Focus on changes implied by the user final draft compared with findings and current draft.',
-    'Never include patient identifiers, dates, or personally identifying details.'
-  ].join('\n');
-
-  var user = {
-    outputMode: String(payload.outputMode || 'full').trim(),
-    studyType: payload.studyType || '',
-    indication: payload.indication || '',
-    findingsInput: payload.findings || '',
-    templateFields: extractTemplateFieldNames(payload.templateText || ''),
-    currentDraft: payload.currentDraft || '',
-    desiredOutputDraft: payload.desiredOutputDraft || '',
-    priorGuidanceForMode: payload.priorGuidance || ''
-  };
-
-  return {
-    system: system,
-    user: JSON.stringify(user)
-  };
-}
-
-async function generateAdaptiveGuidanceWithAi(payload) {
-  var response = await generateWithBrowserAiProvider({
-    provider: payload.provider,
-    model: payload.model,
-    promptOverride: buildAdaptiveGuidancePrompt(payload)
-  });
-
-  var data = response && response.data ? response.data : {};
-  return String(data.guidance || data.text || '').trim();
-}
-
-async function prepareAdaptiveGuidanceForGeneration(payload) {
-  var outputMode = String(payload.outputMode || 'full').trim() || 'full';
-  var savedGuidance = getSavedAdaptiveGuidanceForMode(outputMode);
-  var desiredOutputDraft = String(payload.desiredOutputDraft || '').trim();
-  var learningEnabled = !!payload.desiredLearningEnabled;
-  var forceLearning = !!payload.forceLearning;
-  var shouldLearnNow = !!desiredOutputDraft && (forceLearning || learningEnabled);
-
-  if (!shouldLearnNow) {
-    return savedGuidance;
-  }
-
-  if (payload.announceProgress) {
-    setReportStatus('Improving algorithm from desired output...', false);
-  }
-  setDesiredOutputLearningStatus('Deriving adaptive guidance from your final draft...', false);
-
-  var learnedGuidance = await generateAdaptiveGuidanceWithAi({
-    provider: payload.provider,
-    model: payload.model,
-    outputMode: outputMode,
-    findings: payload.findings,
-    studyType: payload.studyType,
-    indication: payload.indication,
-    templateText: payload.templateText,
-    currentDraft: payload.currentDraft,
-    desiredOutputDraft: desiredOutputDraft,
-    priorGuidance: savedGuidance
-  });
-
-  if (!learnedGuidance) {
-    setDesiredOutputLearningStatus('No new guidance extracted from desired output.', false);
-    return savedGuidance;
-  }
-
-  saveAdaptiveGuidanceForMode(outputMode, learnedGuidance, { source: 'desired-output' });
-  setDesiredOutputLearningStatus('Adaptive guidance saved for this mode.', false);
-  return learnedGuidance;
 }
 
 function extractTemplateFieldNames(templateText) {

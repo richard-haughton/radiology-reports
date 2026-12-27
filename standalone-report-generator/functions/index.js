@@ -18,6 +18,21 @@ function mapProviderError(provider, status, body) {
   return provider + ' request failed (' + status + ').';
 }
 
+// A reply with no usable text must be an error: returned as a success, it shows
+// up in the app as a blank report.
+function requireCompleteText(provider, text, outcome) {
+  if (outcome === 'declined') {
+    throw new Error(provider + ' declined this request. Try rewording the input or choosing another model.');
+  }
+  if (outcome === 'cut-off') {
+    throw new Error(provider + ' ran out of room before finishing. Try again, shorten the input, or choose another model.');
+  }
+  if (!text.trim()) {
+    throw new Error(provider + ' returned an empty response. Please try again.');
+  }
+  return text;
+}
+
 async function callOpenAi(model, prompt, apiKey) {
   const response = await fetch('https://api.openai.com/v1/chat/completions', {
     method: 'POST',
@@ -39,12 +54,17 @@ async function callOpenAi(model, prompt, apiKey) {
     throw new Error(mapProviderError('OpenAI', response.status, body));
   }
 
-  const content = body && body.choices && body.choices[0] && body.choices[0].message
-    ? String(body.choices[0].message.content || '')
-    : '';
+  const choice = (body && body.choices && body.choices[0]) || {};
+  const message = choice.message || {};
+  const outcome = message.refusal || choice.finish_reason === 'content_filter' ? 'declined'
+    : choice.finish_reason === 'length' ? 'cut-off' : '';
 
-  return content;
+  return requireCompleteText('OpenAI', String(message.content || ''), outcome);
 }
+
+// Current Claude models think before answering, and thinking counts toward
+// max_tokens, so this must leave room for both the thinking and a full report.
+const ANTHROPIC_MAX_TOKENS = 16000;
 
 async function callAnthropic(model, prompt, apiKey) {
   const response = await fetch('https://api.anthropic.com/v1/messages', {
@@ -56,7 +76,7 @@ async function callAnthropic(model, prompt, apiKey) {
     },
     body: JSON.stringify({
       model,
-      max_tokens: 2048,
+      max_tokens: ANTHROPIC_MAX_TOKENS,
       system: String(prompt.system || ''),
       messages: [{ role: 'user', content: String(prompt.user || '') }]
     })
@@ -70,8 +90,11 @@ async function callAnthropic(model, prompt, apiKey) {
   const content = Array.isArray(body && body.content)
     ? body.content.map((part) => String((part && part.text) || '')).join('')
     : '';
+  const stopReason = body && body.stop_reason;
+  const outcome = stopReason === 'refusal' ? 'declined'
+    : stopReason === 'max_tokens' || stopReason === 'model_context_window_exceeded' ? 'cut-off' : '';
 
-  return content;
+  return requireCompleteText('Claude', content, outcome);
 }
 
 const DEFAULT_ANTHROPIC_MODEL = 'claude-sonnet-5-5';
@@ -154,7 +177,7 @@ async function resolveProviderApiKey(uid, provider, requestApiKey) {
 
 exports.aiProxy = onRequest({
   region: 'us-central1',
-  timeoutSeconds: 60,
+  timeoutSeconds: 300,
   cors: true
 }, async (req, res) => {
   if (req.method === 'OPTIONS') {
